@@ -1,17 +1,197 @@
-# pushedpoop
+# pushedpoop 💩
 
-A new Flutter project.
+ランダムなステータスを持つ「うんこ」を投げて的に当てる、ゴルフ風の疑似3D投てきゲームです。
+的キャラクターの顔には好きな画像を設定できます。
 
-## Getting Started
+- **プラットフォーム**: Android(縦画面固定)
+- **使用技術**: Flutter / Dart、[Flame](https://flame-engine.org/)
+- **1投勝負**: 風とうんこのクセを読み、1回のスローに賭けます
 
-This project is a starting point for a Flutter application.
+<!-- スクリーンショットを撮ったらここに貼る
+<p align="center">
+  <img src="docs/home.png" width="240">
+  <img src="docs/aim.png" width="240">
+  <img src="docs/headshot.png" width="240">
+</p>
+-->
 
-A few resources to get you started if this is your first Flutter project:
+---
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## 遊び方
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+1. **ホーム画面**で難易度(Lv1〜5)を選ぶ。必要なら「的の顔画像をアップロード」で顔を設定する
+2. **スタート**を押すと、うんこのステータスと風がランダムで決まる。画面上部のHUDで確認できる
+3. **方向を決める**: 左右にスワイプして、投げる方向を ±30° の範囲で調整する
+4. **パワーを決める**: 上下に往復するゲージをタップして止める
+5. 腕がうんこをつかんで投げる。風に流され、クセで曲がりながら飛んでいく
+6. 的に当たるか、地面で止まったらリザルト画面へ
+
+---
+
+## ゲームシステム
+
+### うんこのステータス
+
+ラウンドごとに4つのステータスが **0〜100 の連続値** でランダムに決まります。
+見た目もステータスに合わせて変わります(形で輪郭、大きさで拡大率、硬さで色とツヤ)。
+
+| ステータス | 低いと | 高いと |
+|---|---|---|
+| **硬さ** | 着地した瞬間に「べちゃっ」と止まる(30未満) | 跳ねてよく転がる |
+| **大きさ** | 当たり判定が小さく、風の影響を受けにくい | 当たり判定が大きく、空気抵抗と風の影響を受けやすい |
+| **重さ** | 初速が出るが、風に流されやすい | 風に強いが、同じパワーでも初速が落ちる |
+| **形** | まっすぐ飛ぶ | 左右どちらかにカーブし、細かく揺れる |
+
+### 風
+
+ラウンド開始時に、風向きと風速が難易度に応じた範囲で決まります。
+Lv5 では飛行中に風速が一時的に2倍になる **突風** が吹きます。
+
+### スコア
+
+優先順位は **ヘッドショット > 胴体命中 > ハズレ** です。どのハズレも命中を上回りません。
+
+| 結果 | スコア |
+|---|---|
+| ハズレ | 0 〜 9,999(的の足元に近く止まるほど高い) |
+| 胴体命中 | 10,000 〜 99,999(肩に近いほど高い) |
+| **ヘッドショット** | **530,000(固定)** |
+
+ヘッドショットでは、画面フラッシュ、画面揺れ、カウントアップ付きの巨大スコアで盛大に祝われます。
+
+### 難易度
+
+| Lv | 距離 | 風速 | ステータスの振れ幅 | 特徴 |
+|---|---|---|---|---|
+| 1 | 15m | 0〜0.3 m/s | ±7 | ゲージ40〜70%でまっすぐ投げれば必ず命中する |
+| 2 | 20m | 0.3〜2 m/s | ±18 | |
+| 3 | 30m | 1〜4 m/s | ±28 | |
+| 4 | 40m | 2.5〜7 m/s | ±38 | |
+| 5 | 55m | 4〜10 m/s | ±45 | 突風あり。いびつで柔らかいうんこが出やすい激ムズ |
+
+難易度が上がるほど、パワーゲージも速くなります。
+
+---
+
+## セットアップ
+
+### 必要なもの
+
+- Flutter SDK(Dart SDK ^3.11.1)
+- Android Studio と Android エミュレータ、または Android 実機
+
+### 実行
+
+```sh
+git clone https://github.com/Watagashindr/pushedpoop.git
+cd pushedpoop
+flutter pub get
+flutter run
+```
+
+### テストと静的解析
+
+```sh
+flutter test       # すべてのテスト
+flutter analyze    # 警告・エラー0件を維持する
+```
+
+### APKのビルド
+
+```sh
+flutter build apk --debug
+```
+
+> **Windows での既知の問題**: 初回の `flutter build apk` が `:jni:configureCMakeDebug` で失敗することがあります(path_provider_android が依存している jni パッケージが原因)。もう一度実行すると成功します。
+
+---
+
+## 仕組み
+
+### 疑似3D
+
+3Dエンジンは使っていません。内部では3D座標で計算し、描画するときだけ透視投影の式で2D画面に変換しています。
+
+- 座標系: `x` = 左右、`y` = 高さ(地面が 0)、`z` = 奥行き(投げる位置が 0、的が `距離`)
+- 投影式(カメラは常に +z 方向をまっすぐ見ている):
+
+```
+d       = z - camZ                        // カメラからの奥行き
+screenX = centerX  + (x - camX) * focal / d
+screenY = horizonY - (y - camY) * focal / d
+```
+
+遠いもの(d が大きいもの)ほど小さく、地平線の近くに描かれるので、奥行きがあるように見えます。
+地面のフェアウェイ線、距離マーカー、うんこの影も奥行き感を出す手がかりにしています。
+詳しくは [lib/game/projection.dart](lib/game/projection.dart) のコメントを参照してください。
+
+### 物理
+
+- 1/120 秒の **固定タイムステップ** で計算するので、フレームレートが違っても同じ入力なら同じ結果になります
+- 重力、空気抵抗(大きさに比例)、風(大きさ ÷ 質量に比例)、形によるカーブと揺らぎ、硬さによる反発と転がり摩擦を扱います
+- 物理とスコア計算は Flutter に依存しない純粋な Dart で書いているので、テストから直接呼び出せます
+- テストは1投全体をシミュレートする `simulateThrow()` を使い、ゲーム本体は同じ `stepPoop()` を1ステップずつ呼んでいます
+
+### 描画
+
+画像アセットは使わず、うんこ、的キャラクター、腕、背景はすべて Canvas に直接描いています。
+描画処理はパーツごとの painter に分けてあるので、画像に差し替えたいときは該当する painter だけを書き換えれば済みます。
+
+---
+
+## 調整したいとき
+
+| やりたいこと | 編集するファイル |
+|---|---|
+| 難易度ごとの距離・風・ステータス・ゲージ速度を変える | [lib/config/difficulty_config.dart](lib/config/difficulty_config.dart) |
+| 重力・空気抵抗・カーブ・跳ね方・カメラなどを変える | [lib/config/physics_constants.dart](lib/config/physics_constants.dart) |
+| 当たり判定や予測軌道を表示する | [lib/config/debug_config.dart](lib/config/debug_config.dart) |
+
+> Lv1 の設定や物理係数を変えたら `flutter test` を実行してください。
+> 「レベル1はクリア可能」と「全レベルで的まで届く」のテストで、ゲームバランスが崩れていないかを確認できます。
+
+---
+
+## ディレクトリ構成
+
+```
+lib/
+├── main.dart
+├── config/
+│   ├── difficulty_config.dart   # 難易度テーブル
+│   ├── physics_constants.dart   # 物理・当たり判定・カメラの係数
+│   └── debug_config.dart        # デバッグ表示のON/OFF
+├── models/
+│   ├── poop_stats.dart          # うんこのステータス生成
+│   ├── wind.dart                # 風・突風
+│   └── score.dart               # スコア計算
+├── game/
+│   ├── pushed_poop_game.dart    # ゲーム本体(FlameGame)・フェーズ管理
+│   ├── physics.dart             # 物理計算・当たり判定
+│   ├── projection.dart          # 疑似3D投影
+│   ├── vec3.dart                # 3Dベクトル
+│   └── components/              # 各パーツの描画(うんこ・的・腕・地面・HUD・エフェクト)
+├── screens/
+│   ├── home_screen.dart         # ホーム画面
+│   ├── game_screen.dart         # ゲーム画面
+│   └── result_overlay.dart      # リザルト表示
+└── services/
+    └── face_image_store.dart    # 顔画像の選択・保存・読み込み
+test/
+├── physics_test.dart            # 物理・当たり判定・投影・難易度バランス
+└── score_test.dart              # スコア計算
+```
+
+---
+
+## プライバシー
+
+- アップロードした顔画像は **端末内(アプリのドキュメントディレクトリ)にだけ** 保存されます
+- アプリは通信を一切行いません
+
+---
+
+## 制作について
+
+学校の授業(自由制作課題)で制作しました。
+企画、仕様の設計、ゲームバランスの方針は作者が担当し、実装は [Claude Code](https://claude.com/claude-code) を使って行いました。
